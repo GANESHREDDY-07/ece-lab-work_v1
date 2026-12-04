@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MessMind — Smart Food Waste Monitor</title>
+<script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.14/dist/face-api.js" defer></script>
 <style>
 :root {
   --site-primary: #176B5B;
@@ -75,9 +76,16 @@ h1 { margin:6px 0 5px; font-size:clamp(25px,3vw,34px); letter-spacing:-.055em; l
 .camera-icon { font-size:29px; margin-bottom:8px; z-index:1; }
 .camera-box strong, .camera-box small { z-index:1; }
 .camera-box small { color:#A8C9B9; margin-top:5px; font-size:10px; }
-.camera-stream { width:100%; max-width:100%; height:260px; object-fit:cover; display:block; border-radius:12px; background:#08130f; }
-.camera-snapshot { display:none; width:100%; max-width:100%; max-height:260px; object-fit:contain; border-radius:10px; margin-top:8px; background:#08130f; }
+.camera-stage { position:relative; width:100%; max-width:480px; margin:0 auto; border-radius:12px; overflow:hidden; background:#08130f; z-index:1; }
+.camera-stream { width:100%; max-height:280px; height:auto; display:block; background:#08130f; }
+.camera-overlay { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+.camera-snapshot { display:none; width:100%; max-width:100%; max-height:260px; object-fit:contain; border-radius:10px; margin-top:8px; background:#08130f; z-index:1; }
 .camera-status { font-size:11px; color:var(--muted); margin:7px 0 0; }
+.detect-bar { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-top:10px; padding:8px 10px; border-radius:10px; background:var(--surface-2); border:1px solid var(--border); font-size:11px; }
+.detect-pill { display:inline-flex; align-items:center; gap:6px; font-weight:750; color:var(--muted); }
+.detect-pill.detected { color:#0E6B47; }
+.detect-pill.loading { color:#946200; }
+.auto-toggle { display:inline-flex; align-items:center; gap:6px; cursor:pointer; font-weight:650; color:var(--site-on-background); user-select:none; }
 .camera-settings { display:flex; gap:8px; align-items:end; flex-wrap:wrap; margin:12px 0; }
 .camera-settings .field { flex:1; min-width:180px; }
 .capture-actions { display:flex; gap:8px; margin-top:11px; }
@@ -168,10 +176,11 @@ tr:last-child td { border-bottom:0; }
             <div class="panel-head"><div><h2>Quick capture</h2><div class="panel-desc">Register a student's waste event</div></div><span class="tag">Demo</span></div>
             <div class="capture-card">
               <div class="camera-box" id="cameraBox"><div class="camera-icon">📷</div><strong>ESP32-CAM capture</strong><small>Live preview is in the Capture &amp; log section. Use Capture to take a photo.</small><img class="camera-snapshot" id="cameraSnapshot1" alt="Latest captured student photo"></div>
+              <div class="detect-bar"><span class="detect-pill loading" id="detectBadge1">Person detector: initializing…</span></div>
               <div class="capture-actions"><button class="btn btn-primary" id="captureBtn">Capture photo</button><button class="btn btn-secondary" id="clearBtn">Reset</button></div><p class="camera-status" id="cameraStatus1">Camera not connected yet</p>
               <div class="field-row">
                 <div class="field"><label for="studentSelect">Student</label><select id="studentSelect"><option value="Ganesh Reddy">Ganesh Reddy · LPU001</option><option value="Rohith">Rohith · LPU002</option><option value="HarinathReddy">HarinathReddy · LPU003</option><option value="Tharun">Tharun · LPU004</option></select></div>
-                <div class="field"><label for="wasteInput">Waste weight (grams)</label><input id="wasteInput" type="number" min="1" max="5000" value="125"></div>
+                <div class="field"><label for="wasteInput">Waste weight (grams · ≥500 g auto-captures)</label><input id="wasteInput" type="number" min="1" max="5000" value="125"></div>
               </div>
               <div class="field-row">
                 <div class="field"><label for="mealSelect">Meal</label><select id="mealSelect"><option>Breakfast</option><option selected>Lunch</option><option>Dinner</option></select></div>
@@ -179,7 +188,7 @@ tr:last-child td { border-bottom:0; }
               </div>
               <button class="btn btn-primary" style="width:100%;margin-top:11px" id="saveBtn">Save waste record</button>
             </div>
-            <div class="disclaimer">Camera capture stores a photo with the waste record. It does not automatically recognize a face; choose the correct student ID and use photos only with consent.</div>
+            <div class="disclaimer">Recognizes registered members (LPU001–LPU004) from local reference photos and selects their Student ID automatically. Verify the student before saving and use photos only with consent.</div>
           </div>
         </div>
 
@@ -204,18 +213,22 @@ tr:last-child td { border-bottom:0; }
         <div class="heading-row"><div><div class="eyebrow">Waste event registration</div><h1>Capture & log</h1><div class="sub">Identify a student, measure the leftover food, save one event.</div></div></div>
         <div class="panel" style="max-width:650px"><div class="panel-head"><div><h2>New waste event</h2><div class="panel-desc">Live ESP32-CAM preview, photo capture and record linking.</div></div><span class="tag">Camera</span></div>
           <div class="camera-settings"><div class="field"><label for="cameraAddress">ESP32-CAM address (include http://)</label><input id="cameraAddress" value="http://10.101.232.148" placeholder="http://camera-ip"></div><button class="btn btn-secondary" id="connectCameraBtn" type="button">Connect camera</button></div>
-          <div class="camera-box" id="cameraBox2"><img class="camera-stream" id="cameraStream" alt="ESP32-CAM live preview"><strong id="cameraStreamFallback">Connecting to ESP32-CAM live preview…</strong><small>Keep laptop and ESP32-CAM on the same Wi-Fi</small><img class="camera-snapshot" id="cameraSnapshot2" alt="Captured photo for this waste event"></div>
+          <div class="camera-box" id="cameraBox2"><div class="camera-stage"><img class="camera-stream" id="cameraStream" alt="ESP32-CAM live preview"><canvas class="camera-overlay" id="detectionOverlay"></canvas></div><strong id="cameraStreamFallback">Connecting to ESP32-CAM live preview…</strong><small>Keep laptop and ESP32-CAM on the same Wi-Fi</small><img class="camera-snapshot" id="cameraSnapshot2" alt="Captured photo for this waste event"></div>
+          <div class="detect-bar">
+            <span class="detect-pill loading" id="detectBadge2">Person detector: initializing…</span>
+            <label class="auto-toggle"><input type="checkbox" id="autoCaptureToggle" checked> Auto-capture when person detected</label>
+          </div>
           <p class="camera-status" id="cameraStatus2">Enter the camera IP from Arduino Serial Monitor, then connect.</p>
           <div class="capture-actions"><button class="btn btn-primary" id="captureBtn2">Capture photo</button><button class="btn btn-secondary" id="resetBtn2">Reset photo</button></div>
-          <div class="field-row"><div class="field"><label for="studentSelect2">Student</label><select id="studentSelect2"><option>Ganesh Reddy</option><option>Rohith</option><option>HarinathReddy</option><option>Tharun</option></select></div><div class="field"><label for="wasteInput2">Waste weight (grams)</label><input id="wasteInput2" type="number" min="1" max="5000" value="125"></div></div>
+          <div class="field-row"><div class="field"><label for="studentSelect2">Student</label><select id="studentSelect2"><option>Ganesh Reddy</option><option>Rohith</option><option>HarinathReddy</option><option>Tharun</option></select></div><div class="field"><label for="wasteInput2">Waste weight (grams · ≥500 g auto-captures)</label><input id="wasteInput2" type="number" min="1" max="5000" value="125"></div></div>
           <div class="field-row"><div class="field"><label for="mealSelect2">Meal</label><select id="mealSelect2"><option>Breakfast</option><option selected>Lunch</option><option>Dinner</option></select></div><div class="field"><label>Measurement source</label><input value="Arduino live HX711 / manual entry" readonly></div></div>
           <button class="btn btn-primary" style="width:100%;margin-top:12px" id="saveBtn2">Save waste record</button>
-          <div class="disclaimer">The photo is attached to the record when you save. This system captures a photo but does not perform automatic face recognition. Confirm the student manually and use the live Arduino weight.</div>
+          <div class="disclaimer">The photo is attached to the record when you save. Live face recognition automatically selects registered members (LPU001–LPU004); verify the student and live Arduino weight before saving.</div>
         </div>
       </section>
       <section id="students" class="section">
         <div class="heading-row"><div><div class="eyebrow">Student records</div><h1>Student waste history</h1><div class="sub">Each row represents one food-waste event.</div></div></div>
-        <div class="panel"><div class="panel-head"><div><h2>All recorded events</h2><div class="panel-desc">New demo entries appear here immediately.</div></div><span class="tag" id="recordCount">4 records</span></div><div class="table-wrap"><table><thead><tr><th>Student</th><th>Student ID</th><th>Meal</th><th>Waste</th><th>Date & time</th><th>Flag</th></tr></thead><tbody id="allRows"></tbody></table></div></div>
+        <div class="panel"><div class="panel-head"><div><h2>All recorded events</h2><div class="panel-desc">New demo entries appear here immediately.</div></div><span class="tag" id="recordCount">4 records</span></div><div class="table-wrap"><table><thead><tr><th>Student</th><th>Student ID</th><th>Meal</th><th>Waste</th><th>Date & time</th><th>Photo</th><th>Flag</th></tr></thead><tbody id="allRows"></tbody></table></div></div>
       </section>
       <section id="reports" class="section">
         <div class="heading-row"><div><div class="eyebrow">Insights</div><h1>Waste reports</h1><div class="sub">A quick view of the impact of food left uneaten.</div></div></div>
@@ -254,14 +267,258 @@ function setStudent(name, prefix=""){const id=ids[name];if($(prefix+"idInput"))$
 $("studentSelect").addEventListener("change",e=>setStudent(e.target.value));
 $("studentSelect2").addEventListener("change",e=>setStudent(e.target.value,""));
 let capturedPhoto = null;
+let captureInFlight = false;
+let streamConnected = false;
+let faceMatcher = null;
+let faceModelPromise = null;
+let detectorMode = 'loading';
+let detectTimer = null;
+let consecutivePersonHits = 0;
+let lastMatchedId = null;
+let stableMatchCount = 0;
+let lastAutoCaptureAt = 0;
+let prevMotionFrame = null;
+const memberNamesById = {};
+Object.entries(ids).forEach(([name, id]) => { memberNamesById[id] = name; });
+const FACE_MODEL_URL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.14/model';
+const workCanvas = document.createElement('canvas');
+const workCtx = workCanvas.getContext('2d', { willReadFrequently: true });
+const refCanvas = document.createElement('canvas');
+const refCtx = refCanvas.getContext('2d', { willReadFrequently: true });
+const motionCanvas = document.createElement('canvas');
+motionCanvas.width = 64; motionCanvas.height = 48;
+const motionCtx = motionCanvas.getContext('2d', { willReadFrequently: true });
+
+try {
+ const savedUrl = localStorage.getItem('messmind_camera_url');
+ if (savedUrl && $('cameraAddress')) $('cameraAddress').value = savedUrl;
+} catch (_) {}
+
 function cameraBase(){let value=$("cameraAddress").value.trim().replace(/\/+$/,'');if(!/^https?:\/\//i.test(value))value='http://'+value;return value;}
+function setDetectBadges(text, stateClass=''){
+ ["detectBadge1","detectBadge2"].forEach(id=>{const el=$(id);if(!el)return;el.textContent=text;el.className='detect-pill'+(stateClass?' '+stateClass:'');});
+}
+function clearOverlay(){
+ const overlay=$("detectionOverlay");
+ if(!overlay)return;
+ const ctx=overlay.getContext('2d');
+ ctx.clearRect(0,0,overlay.width,overlay.height);
+}
+function selectStudentById(studentId){
+ const name=memberNamesById[studentId];
+ if(!name)return false;
+ if(authData && authData.role!=='admin')return false;
+ const prevId=$("idInput")?$("idInput").value:'';
+ if($("studentSelect"))$("studentSelect").value=name;
+ if($("idInput"))$("idInput").value=studentId;
+ if($("studentSelect2"))$("studentSelect2").value=name;
+ return prevId!==studentId;
+}
+function drawFaceBoxes(results, srcW, srcH){
+ const overlay=$("detectionOverlay");
+ if(!overlay||!srcW||!srcH)return;
+ if(overlay.width!==srcW || overlay.height!==srcH){overlay.width=srcW;overlay.height=srcH;}
+ const ctx=overlay.getContext('2d');
+ ctx.clearRect(0,0,srcW,srcH);
+ ctx.lineWidth=3;
+ ctx.font='700 13px Inter, sans-serif';
+ for(const item of results){
+  const {x,y,width,height}=item.box;
+  const recognized=Boolean(item.studentId);
+  ctx.strokeStyle=recognized?'#22c55e':'#f59e0b';
+  ctx.strokeRect(x,y,width,height);
+  const label=recognized?`${item.name} (${item.studentId}) · ${item.confidence}%`:'Unknown person';
+  const tw=ctx.measureText(label).width+12;
+  const ly=Math.max(20,y);
+  ctx.fillStyle=recognized?'#16a34a':'#d97706';
+  ctx.fillRect(x,ly-20,tw,20);
+  ctx.fillStyle='#ffffff';
+  ctx.fillText(label,x+6,ly-5);
+ }
+}
+function loadImageElement(url){
+ return new Promise((resolve,reject)=>{
+  const img=new Image();
+  img.crossOrigin='anonymous';
+  img.onload=()=>resolve(img);
+  img.onerror=()=>reject(new Error('Failed to load '+url));
+  img.src=url;
+ });
+}
+async function ensurePersonDetector(){
+ if(detectorMode==='face-api' && faceMatcher)return 'face-api';
+ if(detectorMode==='motion')return 'motion';
+ if(faceModelPromise)return faceModelPromise;
+ faceModelPromise=(async()=>{
+  setDetectBadges('Face AI: loading models & member photos…','loading');
+  for(let i=0;i<32 && !window.faceapi;i++){await new Promise(r=>setTimeout(r,250));}
+  if(window.faceapi){
+   try{
+    await Promise.all([
+     faceapi.nets.ssdMobilenetv1.loadFromUri(FACE_MODEL_URL),
+     faceapi.nets.faceLandmark68Net.loadFromUri(FACE_MODEL_URL),
+     faceapi.nets.faceRecognitionNet.loadFromUri(FACE_MODEL_URL)
+    ]);
+    const res=await fetch('/api/faces/references',{credentials:'same-origin'});
+    const data=res.ok?await res.json():{references:[]};
+    const labeled=[];
+    for(const ref of (data.references||[])){
+     memberNamesById[ref.studentId]=ref.name;
+     try{
+      const img=await loadImageElement(ref.imageUrl);
+      const scale=Math.min(1,480/Math.max(img.naturalWidth,img.naturalHeight));
+      refCanvas.width=Math.max(1,Math.round(img.naturalWidth*scale));
+      refCanvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
+      refCtx.drawImage(img,0,0,refCanvas.width,refCanvas.height);
+      const det=await faceapi
+       .detectSingleFace(refCanvas,new faceapi.SsdMobilenetv1Options({minConfidence:0.4}))
+       .withFaceLandmarks()
+       .withFaceDescriptor();
+      if(det && det.descriptor){
+       labeled.push(new faceapi.LabeledFaceDescriptors(ref.studentId,[det.descriptor]));
+      }
+     }catch(err){console.warn('Reference face load failed for',ref.studentId,err);}
+    }
+    if(labeled.length>0){
+     faceMatcher=new faceapi.FaceMatcher(labeled,0.58);
+     detectorMode='face-api';
+     setDetectBadges(`Face AI ready (${labeled.length} members) · scanning…`);
+     return 'face-api';
+    }
+   }catch(err){console.warn('face-api setup failed, using motion fallback:',err);}
+  }
+  detectorMode='motion';
+  setDetectBadges('Motion detector active (Face AI offline)');
+  return 'motion';
+ })();
+ return faceModelPromise;
+}
+function detectMotion(stream){
+ motionCtx.drawImage(stream,0,0,64,48);
+ const data=motionCtx.getImageData(0,0,64,48).data;
+ let changed=0;
+ if(prevMotionFrame){
+  for(let i=0;i<data.length;i+=4){
+   const lum=(data[i]+data[i+1]+data[i+2])/3;
+   const prev=(prevMotionFrame[i]+prevMotionFrame[i+1]+prevMotionFrame[i+2])/3;
+   if(Math.abs(lum-prev)>22)changed++;
+  }
+ }
+ prevMotionFrame=new Uint8ClampedArray(data);
+ return (changed/(64*48))>0.07;
+}
+function activeCaptureTargets(){
+ const captureActive=document.querySelector('#capture.section.active');
+ return captureActive?{selectId:'studentSelect2',statusId:'cameraStatus2'}:{selectId:'studentSelect',statusId:'cameraStatus1'};
+}
+async function detectionTick(){
+ detectTimer=null;
+ const stream=$("cameraStream");
+ if(!streamConnected || !stream || !stream.naturalWidth){clearOverlay();return;}
+ try{
+  const mode=await ensurePersonDetector();
+  const w=stream.naturalWidth, h=stream.naturalHeight;
+  if(workCanvas.width!==w || workCanvas.height!==h){workCanvas.width=w;workCanvas.height=h;}
+  workCtx.drawImage(stream,0,0,w,h);
+  let detected=false;
+  let recognizedMatch=null;
+  if(mode==='face-api' && faceMatcher){
+   const detections=await faceapi
+    .detectAllFaces(workCanvas,new faceapi.SsdMobilenetv1Options({minConfidence:0.45}))
+    .withFaceLandmarks()
+    .withFaceDescriptors();
+   const drawn=[];
+   for(const det of detections){
+    const best=faceMatcher.findBestMatch(det.descriptor);
+    if(best && best.label!=='unknown'){
+     const studentId=best.label;
+     const name=memberNamesById[studentId]||studentId;
+     const confidence=Math.max(0,Math.min(99,Math.round((1-best.distance)*100)));
+     const area=det.detection.box.width*det.detection.box.height;
+     drawn.push({box:det.detection.box,studentId,name,confidence,area});
+     if(!recognizedMatch || area>recognizedMatch.area){
+      recognizedMatch={studentId,name,confidence,area};
+     }
+    }else{
+     drawn.push({box:det.detection.box,studentId:null});
+    }
+   }
+   drawFaceBoxes(drawn,w,h);
+   if(recognizedMatch){
+    detected=true;
+    if(lastMatchedId===recognizedMatch.studentId){stableMatchCount++;}
+    else{lastMatchedId=recognizedMatch.studentId;stableMatchCount=1;}
+    if(stableMatchCount>=2){
+     const changed=selectStudentById(recognizedMatch.studentId);
+     if(changed)showToast(`Recognized: ${recognizedMatch.name} (${recognizedMatch.studentId})`);
+    }
+    setDetectBadges(`Recognized: ${recognizedMatch.name} (${recognizedMatch.studentId}) · ${recognizedMatch.confidence}%`,'detected');
+   }else if(detections.length>0){
+    detected=true;
+    lastMatchedId=null;
+    stableMatchCount=0;
+    setDetectBadges('Person detected (unregistered face)','detected');
+   }else{
+    lastMatchedId=null;
+    stableMatchCount=0;
+    setDetectBadges(`Face AI ready (${Object.keys(memberNamesById).length} members) · scanning…`);
+   }
+  }else{
+   clearOverlay();
+   if(detectMotion(stream)){
+    detected=true;
+    setDetectBadges('Motion detected (offline mode)','detected');
+   }else{
+    setDetectBadges('Motion detector active (Face AI offline)');
+   }
+  }
+  if(detected){
+   consecutivePersonHits++;
+   const autoEnabled=$("autoCaptureToggle") && $("autoCaptureToggle").checked;
+   const readyToAuto=recognizedMatch ? stableMatchCount>=2 : consecutivePersonHits>=2;
+   if(autoEnabled && !capturedPhoto && !captureInFlight && readyToAuto && (Date.now()-lastAutoCaptureAt)>5000){
+    lastAutoCaptureAt=Date.now();
+    const {selectId,statusId}=activeCaptureTargets();
+    await capturePhoto(selectId,statusId,'person');
+   }
+  }else{
+   consecutivePersonHits=0;
+  }
+ }catch(err){console.warn('Detection tick error:',err);}
+ if(streamConnected){detectTimer=setTimeout(detectionTick,320);}
+}
+function startPersonDetection(){
+ if(detectTimer)return;
+ consecutivePersonHits=0;
+ detectionTick();
+}
+function stopPersonDetection(){
+ streamConnected=false;
+ if(detectTimer){clearTimeout(detectTimer);detectTimer=null;}
+ clearOverlay();
+}
 function connectCamera(){
  const base=cameraBase(); const stream=$("cameraStream"); const fallback=$("cameraStreamFallback");
  if(!base || base==='http://'){showToast('Enter the ESP32-CAM IP address');return;}
+ try{localStorage.setItem('messmind_camera_url',base);}catch(_){}
+ stopPersonDetection();
  fallback.textContent='Loading live camera…'; stream.style.display='block';
- stream.onerror=()=>{fallback.textContent='Live preview failed. Check camera IP and Wi-Fi.';$("cameraStatus2").textContent='Camera stream could not be reached.';};
- stream.onload=()=>{fallback.textContent='Live preview connected';$("cameraStatus2").textContent='Live camera connected. Capture a photo when ready.';};
- stream.src=base+'/stream';
+ setDetectBadges('Person detector: connecting to stream…','loading');
+ stream.onerror=()=>{
+  stopPersonDetection();
+  fallback.textContent='Live preview failed. Check camera IP and Wi-Fi.';
+  $("cameraStatus1").textContent='Camera stream could not be reached.';
+  $("cameraStatus2").textContent='Camera stream could not be reached.';
+  setDetectBadges('Person detector: camera offline');
+ };
+ stream.onload=()=>{
+  streamConnected=true;
+  fallback.textContent='Live preview connected';
+  $("cameraStatus1").textContent='Live camera connected.';
+  $("cameraStatus2").textContent='Live camera connected. Capture a photo or let person detection auto-capture.';
+  startPersonDetection();
+ };
+ stream.src='/api/camera/stream?cameraUrl='+encodeURIComponent(base)+'&_t='+Date.now();
 }
 $("connectCameraBtn").onclick=connectCamera;
 function showCapturedPhoto(photo){
@@ -270,20 +527,96 @@ function showCapturedPhoto(photo){
  $("cameraStatus1").textContent='Photo captured and ready to attach to the record.';
  $("cameraStatus2").textContent='Photo captured and ready to attach to the record.';
 }
-async function capturePhoto(selectId, statusId){
- const studentId=(authData&&authData.role==='student')?authData.username:(ids[$(selectId).value]||'LPU001');
- const status=$(statusId); status.textContent='Capturing photo and uploading to MessMind…';
- try{
-  const response=await fetch(cameraBase()+'/capture?studentId='+encodeURIComponent(studentId),{method:'GET',mode:'cors',cache:'no-store'});
-  const result=await response.json();
-  if(!response.ok || !result.photoId || !result.photoUrl)throw new Error(result.error||'Camera upload failed');
-  capturedPhoto={photoId:result.photoId,photoUrl:result.photoUrl,studentId};
-  showCapturedPhoto(capturedPhoto);showToast('Photo uploaded. Save the waste record to link it.');
- }catch(err){status.textContent='Capture failed: '+(err.message||'check camera connection');showToast('Camera capture failed. Check IP, Wi-Fi and Flask server.');}
+async function captureFromCanvas(studentId){
+ const stream=$("cameraStream");
+ if(!stream || !stream.complete || !stream.naturalWidth)return null;
+ const w=stream.naturalWidth, h=stream.naturalHeight;
+ if(workCanvas.width!==w || workCanvas.height!==h){workCanvas.width=w;workCanvas.height=h;}
+ workCtx.drawImage(stream,0,0,w,h);
+ const blob=await new Promise(resolve=>workCanvas.toBlob(resolve,'image/jpeg',0.92));
+ if(!blob)return null;
+ const response=await fetch('/api/camera/upload',{
+  method:'POST',
+  headers:{'Content-Type':'image/jpeg','X-Student-ID':studentId},
+  credentials:'same-origin',
+  body:blob
+ });
+ const result=await response.json();
+ if(!response.ok || !result.photoId || !result.photoUrl)return null;
+ return result;
 }
+async function capturePhoto(selectId, statusId, autoReason=false){
+ if(captureInFlight)return;
+ captureInFlight=true;
+ const studentId=(authData&&authData.role==='student')?authData.username:(ids[$(selectId).value]||'LPU001');
+ const status=$(statusId);
+ if(autoReason==='weight')status.textContent='Weight ≥ 500 g detected! Auto-capturing photo…';
+ else if(autoReason==='person')status.textContent='Person detected! Capturing photo and saving to MessMind…';
+ else status.textContent='Capturing photo and saving to MessMind…';
+ try{
+  let result=await captureFromCanvas(studentId);
+  if(!result){
+   const response=await fetch('/api/camera/capture',{
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    credentials:'same-origin',
+    body:JSON.stringify({cameraUrl:cameraBase(),studentId})
+   });
+   result=await response.json();
+   if(!response.ok || !result.photoId || !result.photoUrl)throw new Error(result.error||'Camera capture failed');
+  }
+  capturedPhoto={photoId:result.photoId,photoUrl:result.photoUrl,studentId};
+  showCapturedPhoto(capturedPhoto);
+  const msg=autoReason==='weight'
+   ?'Weight ≥ 500 g — photo auto-captured! '
+   :(autoReason==='person'?'Person detected — photo captured! ':'Photo uploaded. ');
+  showToast(msg+'Save the waste record to link it.');
+ }catch(err){
+  status.textContent='Capture failed: '+(err.message||'check camera connection');
+  showToast('Camera capture failed. Check ESP32-CAM IP and Wi-Fi.');
+ }finally{
+  captureInFlight=false;
+ }
+}
+const WEIGHT_AUTO_THRESHOLD=500;
+let weightAutoTimer=null;
+let lastWeightAutoCaptureAt=0;
+const weightAboveState={wasteInput:false,wasteInput2:false};
+function checkWeightAutoCapture(inputId, selectId, statusId, fromArduino=false){
+ const el=$(inputId);
+ if(!el)return;
+ const val=Number(el.value);
+ const isAbove=Number.isFinite(val) && val>=WEIGHT_AUTO_THRESHOLD && val<=5000;
+ const crossed=!weightAboveState[inputId] && isAbove;
+ weightAboveState[inputId]=isAbove;
+ if(!isAbove)return;
+ if(fromArduino && !crossed)return;
+ if(capturedPhoto || captureInFlight)return;
+ if((Date.now()-lastWeightAutoCaptureAt)<3000)return;
+ lastWeightAutoCaptureAt=Date.now();
+ capturePhoto(selectId,statusId,'weight');
+}
+function bindWeightAutoCapture(inputId, selectId, statusId){
+ const el=$(inputId);
+ if(!el)return;
+ el.addEventListener('input',()=>{
+  clearTimeout(weightAutoTimer);
+  weightAutoTimer=setTimeout(()=>checkWeightAutoCapture(inputId,selectId,statusId,false),450);
+ });
+ el.addEventListener('change',()=>{
+  clearTimeout(weightAutoTimer);
+  checkWeightAutoCapture(inputId,selectId,statusId,false);
+ });
+ el.addEventListener('messmind:weight',()=>{
+  clearTimeout(weightAutoTimer);
+  checkWeightAutoCapture(inputId,selectId,statusId,true);
+ });
+}
+bindWeightAutoCapture('wasteInput','studentSelect','cameraStatus1');
+bindWeightAutoCapture('wasteInput2','studentSelect2','cameraStatus2');
 $("captureBtn").onclick=()=>capturePhoto("studentSelect","cameraStatus1");
 $("captureBtn2").onclick=()=>capturePhoto("studentSelect2","cameraStatus2");
-function resetCameraPhoto(){capturedPhoto=null;["cameraSnapshot1","cameraSnapshot2"].forEach(id=>{$(id).removeAttribute('src');$(id).style.display='none';});$("cameraStatus1").textContent='No photo captured for this record.';$("cameraStatus2").textContent='No photo captured for this record.';}
+function resetCameraPhoto(){capturedPhoto=null;lastAutoCaptureAt=Date.now()-2000;["cameraSnapshot1","cameraSnapshot2"].forEach(id=>{$(id).removeAttribute('src');$(id).style.display='none';});$("cameraStatus1").textContent='No photo captured for this record.';$("cameraStatus2").textContent='No photo captured for this record.';}
 $("clearBtn").onclick=resetCameraPhoto;
 $("resetBtn2").onclick=resetCameraPhoto;
 async function save(nameId,weightId,mealId,requireCapture=false){
@@ -318,6 +651,7 @@ async function bootDashboard() {
       document.querySelectorAll('#studentSelect,#studentSelect2').forEach(el => { el.closest('.field').style.display='none'; });
     }
     await loadServerRecords();
+    connectCamera();
   } catch(e) { window.location.href='/login.html'; }
 }
 async function handleLogout() {
@@ -332,8 +666,6 @@ async function loadServerRecords() {
   render();
 }
 render();
-// Try the remembered/default camera address; user can edit it if the ESP32 IP changed.
-connectCamera();
 bootDashboard();
 </script>
 <script src="script.js"></script>

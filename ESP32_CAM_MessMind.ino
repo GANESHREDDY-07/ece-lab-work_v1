@@ -296,6 +296,7 @@ static esp_err_t stream_handler(httpd_req_t *req) {
 
   esp_err_t result = ESP_OK;
 
+  httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
   httpd_resp_set_type(
     req,
     "multipart/x-mixed-replace;boundary=frame"
@@ -375,6 +376,29 @@ static esp_err_t stream_handler(httpd_req_t *req) {
   return result;
 }
 
+static esp_err_t snapshot_handler(httpd_req_t *req) {
+  httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
+  httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+  camera_fb_t *fb = esp_camera_fb_get();
+  if (!fb) {
+    httpd_resp_send_500(req);
+    return ESP_FAIL;
+  }
+  uint8_t *jpg = NULL;
+  size_t jpg_len = 0;
+  bool converted = getJPEG(fb, &jpg, &jpg_len);
+  esp_camera_fb_return(fb);
+  if (!converted || !jpg) {
+    if (jpg) free(jpg);
+    httpd_resp_send_500(req);
+    return ESP_FAIL;
+  }
+  httpd_resp_set_type(req, "image/jpeg");
+  esp_err_t res = httpd_resp_send(req, (const char *)jpg, jpg_len);
+  free(jpg);
+  return res;
+}
+
 static esp_err_t capture_options_handler(httpd_req_t *req) {
   httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
   httpd_resp_set_hdr(req, "Access-Control-Allow-Methods", "GET, OPTIONS");
@@ -405,6 +429,13 @@ void startCameraServer() {
     .user_ctx = NULL
   };
 
+  httpd_uri_t snapshot_uri = {
+    .uri = "/snapshot",
+    .method = HTTP_GET,
+    .handler = snapshot_handler,
+    .user_ctx = NULL
+  };
+
   httpd_uri_t capture_options_uri = {
     .uri = "/capture",
     .method = HTTP_OPTIONS,
@@ -432,6 +463,11 @@ void startCameraServer() {
     httpd_register_uri_handler(
       camera_httpd,
       &capture_uri
+    );
+
+    httpd_register_uri_handler(
+      camera_httpd,
+      &snapshot_uri
     );
 
     httpd_register_uri_handler(

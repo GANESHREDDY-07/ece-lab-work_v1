@@ -32,7 +32,10 @@ async function connectArduino() {
         // Fill the active capture form with the current live HX711 reading.
         const activeSection = document.querySelector('.section.active');
         const target = activeSection && activeSection.id === 'capture' ? document.getElementById('wasteInput2') : document.getElementById('wasteInput');
-        if (target) target.value = Math.max(0, weight).toFixed(2);
+        if (target) {
+          target.value = Math.max(0, weight).toFixed(2);
+          target.dispatchEvent(new CustomEvent('messmind:weight', { detail: { weight } }));
+        }
         if (statusDisplay) statusDisplay.textContent = 'Arduino connected · live HX711 reading';
       }
     }
